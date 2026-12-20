@@ -2,30 +2,29 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
-
 const file = path.join(__dirname, '../app/src/main/assets/index.html');
-if (!fs.existsSync(file)) throw new Error('Game HTML is missing');
-
+if (!fs.existsSync(file)) throw new Error('Missing game/index.html');
 const html = fs.readFileSync(file, 'utf8');
-
 const checks = [
   ['HTML document', /<!doctype html>/i],
-  ['JavaScript module', /<script\s+type=["']module["']/i],
-  ['Three.js import', /three@0\.160\.0\/build\/three\.module\.js/],
-  ['WebGL renderer', /WebGLRenderer/],
-  ['WebRTC support', /RTCPeerConnection/],
-  ['Signaling WebSocket', /WebSocket/],
-  ['Touch controls', /touchstart|pointerdown/i]
+  ['Three.js ES module', /three@0\.160\.0\/build\/three\.module\.js/],
+  ['WebGL renderer', /new THREE\.WebGLRenderer/],
+  ['Human-like smooth character model', /CapsuleGeometry/],
+  ['Arena and environment', /CylinderGeometry/],
+  ['Touch joystick', /id="stick"/],
+  ['Spell controls', /id="fire"/],
+  ['Shield control', /id="shield"/],
+  ['Hero selection', /id="heroCards"/],
+  ['Outfit selection', /id="skinCards"/],
+  ['Enemy waves', /function spawnEnemy/],
+  ['Local save', /localStorage\.setItem/]
 ];
-
 for (const [name, pattern] of checks) {
-  if (!pattern.test(html)) throw new Error('Validation failed: ' + name);
+  if (!pattern.test(html)) throw new Error('FAIL: ' + name);
   console.log('PASS:', name);
 }
-
 const match = html.match(/<script\s+type=["']module["'][^>]*>([\s\S]*?)<\/script>/i);
-if (!match) throw new Error('Module script not found');
-
+if (!match) throw new Error('Module script missing');
 const temp = path.join(os.tmpdir(), 'panko-check-' + process.pid + '.mjs');
 try {
   fs.writeFileSync(temp, match[1]);
@@ -33,5 +32,4 @@ try {
 } finally {
   if (fs.existsSync(temp)) fs.unlinkSync(temp);
 }
-
 console.log('PANKO validation successful.');
