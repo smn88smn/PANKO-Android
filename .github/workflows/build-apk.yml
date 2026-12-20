@@ -1,32 +1,63 @@
-name: Build PANKO Complete
+name: Build PANKO Godot Android APK
+
 on:
   workflow_dispatch:
   push:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
-  validate-and-build:
-    runs-on: ubuntu-latest
+  godot-android:
+    runs-on: ubuntu-22.04
+    container:
+      image: barichello/godot-ci:4.3
+    env:
+      HOME: /root
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Validate game
-        run: node tools/validate_game.js
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Verify APK exists
-        run: test -s app/build/outputs/apk/debug/app-debug.apk
-      - name: Upload APK
+          lfs: true
+
+      - name: Check Godot and Android toolchain
+        run: |
+          godot --version
+          test -d /root/.local/share/godot/export_templates/4.3.stable
+          test -d "$ANDROID_HOME"
+          test -f /root/debug.keystore
+          test -f /root/.config/godot/editor_settings-4.3.tres
+
+      - name: Import project and parse scripts
+        run: |
+          godot --headless --editor --path . --quit
+
+      - name: Validate Godot project and Android preset
+        shell: bash
+        run: |
+          set -e
+          test -s project.godot
+          test -s scenes/main.tscn
+          test -s scripts/game.gd
+          test -s scripts/fighter.gd
+          test -s scripts/arena.gd
+          test -s export_presets.cfg
+          grep -q 'name="Android Debug"' export_presets.cfg
+          grep -q 'platform="Android"' export_presets.cfg
+
+      - name: Export Android debug APK from Godot
+        run: |
+          set -e
+          mkdir -p build/android
+          godot --headless --verbose --path . --export-debug "Android Debug" "$PWD/build/android/PANKO-Godot-debug.apk"
+          test -s build/android/PANKO-Godot-debug.apk
+          unzip -t build/android/PANKO-Godot-debug.apk
+
+      - name: Upload Godot APK
         uses: actions/upload-artifact@v4
         with:
-          name: PANKO-Complete-1.0.0-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: PANKO-Godot-Android-debug
+          path: build/android/PANKO-Godot-debug.apk
+          if-no-files-found: error
+          retention-days: 14
