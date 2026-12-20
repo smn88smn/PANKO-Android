@@ -1,11 +1,11 @@
-name: Build PANKO APK
+name: Build PANKO Complete
 on:
   workflow_dispatch:
   push:
     branches: [ main ]
 
 jobs:
-  build:
+  validate-and-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -19,12 +19,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Validate game JavaScript
+      - name: Validate game
         run: node tools/validate_game.js
       - name: Build debug APK
         run: gradle assembleDebug
+      - name: Verify APK exists
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: PANKO-debug-APK
+          name: PANKO-Complete-1.0.0-debug
           path: app/build/outputs/apk/debug/app-debug.apk
