@@ -1,66 +1,37 @@
 const fs = require('fs');
-const vm = require('vm');
+const path = require('path');
+const os = require('os');
+const { execFileSync } = require('child_process');
 
-const htmlPath = 'app/src/main/assets/index.html';
-const html = fs.readFileSync(htmlPath, 'utf8');
+const file = path.join(__dirname, '../app/src/main/assets/index.html');
+if (!fs.existsSync(file)) throw new Error('Game HTML is missing');
 
-function assert(condition, message) {
-  if (!condition) throw new Error(message);
-}
+const html = fs.readFileSync(file, 'utf8');
 
-assert(/<html[^>]*lang="fa"/i.test(html), 'Persian HTML document missing');
-assert(/<meta[^>]*name="viewport"/i.test(html), 'Mobile viewport configuration missing');
-
-const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map(m => m[1]);
-assert(scripts.length > 0, 'Inline game JavaScript missing');
-const script = scripts.join('\n');
-new vm.Script(script, { filename: 'panko-3d.js' });
-
-const requiredFunctions = [
-  'function build()',
-  'function mk(',
-  'function move(',
-  'function shoot(',
-  'function skill(',
-  'function dash(',
-  'function hit(',
-  'function ai(',
-  'function update(',
-  'function loop(',
-  'function start()',
-  'function finish(',
-  'function lobby3d()',
-  'function showLobby()'
+const checks = [
+  ['HTML document', /<!doctype html>/i],
+  ['JavaScript module', /<script\s+type=["']module["']/i],
+  ['Three.js import', /three@0\.160\.0\/build\/three\.module\.js/],
+  ['WebGL renderer', /WebGLRenderer/],
+  ['WebRTC support', /RTCPeerConnection/],
+  ['Signaling WebSocket', /WebSocket/],
+  ['Touch controls', /touchstart|pointerdown/i]
 ];
 
-for (const token of requiredFunctions) {
-  assert(script.includes(token), `Missing PANKO 3D system: ${token}`);
+for (const [name, pattern] of checks) {
+  if (!pattern.test(html)) throw new Error('Validation failed: ' + name);
+  console.log('PASS:', name);
 }
 
-const requiredIds = [
-  'c', 'hud', 'bA', 'bS', 'bD', 'jb', 'jk',
-  'splash', 'login', 'lobby', 'play', 'shop',
-  'menu', 'end', 'start', 'again'
-];
+const match = html.match(/<script\s+type=["']module["'][^>]*>([\s\S]*?)<\/script>/i);
+if (!match) throw new Error('Module script not found');
 
-for (const id of requiredIds) {
-  assert(new RegExp(`id=["']${id}["']`).test(html), `Missing UI element: #${id}`);
+const temp = path.join(os.tmpdir(), 'panko-check-' + process.pid + '.mjs');
+try {
+  fs.writeFileSync(temp, match[1]);
+  execFileSync('node', ['--check', temp], { stdio: 'inherit' });
+} finally {
+  if (fs.existsSync(temp)) fs.unlinkSync(temp);
 }
 
-assert(/three(?:\.min)?\.js/i.test(html), 'Three.js engine reference missing');
-assert(/THREE\.WebGLRenderer/.test(script), 'Three.js WebGL renderer initialization missing');
-assert(/requestAnimationFrame\(loop\)/.test(script), 'Gameplay render loop missing');
-assert(/requestAnimationFrame\(lobbyLoop\)/.test(script), '3D lobby render loop missing');
-assert(/touchstart/.test(script) && /touchmove/.test(script), 'Touch controls missing');
-assert(/new THREE\.PerspectiveCamera/.test(script), '3D perspective camera missing');
-assert(/function ai\(/.test(script), 'AI opponent system missing');
-assert(/function shoot\(/.test(script) && /function skill\(/.test(script), 'Combat systems missing');
-assert(/function build\(/.test(script) && /new THREE\.Scene/.test(script), '3D arena scene construction missing');
-
-const externalScripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]);
-const threeRemote = externalScripts.some(src => /three(?:\.min)?\.js/i.test(src));
-assert(threeRemote, 'Expected Three.js CDN dependency not found');
-
-console.log(
-  `PANKO 3D validation passed: ${requiredFunctions.length} gameplay systems, ${requiredIds.length} UI elements, JavaScript syntax, Three.js renderer, arena/lobby loops, touch controls. External runtime dependencies: ${externalScripts.length} (Three.js CDN: ${threeRemote ? 'yes' : 'no'}).`
-);
+console.log('PANKO validation successful.');
