@@ -1,6 +1,13 @@
 PANKO original generated assets
-- arena_stone.png: procedurally generated for this project
-- nebula.png: procedurally generated for this project
-- rune_ring.png: procedurally generated for this project
+- arena_stone.png: original procedural texture retained for compatibility
+- arena_stone_detail.png: original procedural high-resolution stone texture
+- arena_stone_normal.png: generated normal map derived from the stone texture
+- island_grass.png: original procedural grass texture
+- hero_0_armor.png through hero_5_armor.png: original procedural, hero-specific armor textures
+- hero_armor_pattern.png: original procedural armor pattern retained as an extra asset
+- nebula.png: original procedural menu background
+- rune_ring.png: original procedural rune artwork
+- arcane_rune_decal.png: original procedural rune decal
 
-No third-party character or environment models are bundled in this version.
+No third-party character or environment models are bundled.
+All listed image assets were generated for this project.

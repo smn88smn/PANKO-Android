@@ -10,6 +10,12 @@ var match_time := 0.0
 var gems := 1250
 var wins := 0
 var selected_hero := 0
+var daily_claim_day := -1
+var owned_items: Array[String] = []
+var save_path := "user://panko_profile.cfg"
+var match_paused := false
+var match_elapsed := 0.0
+var pause_overlay: Control
 var current_page := "home"
 var ui: CanvasLayer
 var page_root: Control
@@ -27,11 +33,59 @@ var camera_target: Node3D
 var hero_names = ["AETHER","NYX","TIDAL","EMBER","VOLT","SOLAR"]
 
 func _ready():
+    _load_profile()
     _setup_input()
     var arena = ARENA.new()
     add_child(arena)
     _make_camera()
     _make_ui()
+    show_page("home")
+
+func _load_profile():
+    var cfg = ConfigFile.new()
+    if cfg.load(save_path) != OK:
+        return
+    gems = int(cfg.get_value("profile", "gems", gems))
+    wins = int(cfg.get_value("profile", "wins", wins))
+    selected_hero = clampi(int(cfg.get_value("profile", "hero", selected_hero)), 0, hero_names.size()-1)
+    daily_claim_day = int(cfg.get_value("profile", "daily_day", -1))
+    var saved_items: Array = cfg.get_value("profile", "owned_items", [])
+    owned_items.clear()
+    for item in saved_items:
+        owned_items.append(str(item))
+
+func _save_profile():
+    var cfg = ConfigFile.new()
+    cfg.set_value("profile", "gems", gems)
+    cfg.set_value("profile", "wins", wins)
+    cfg.set_value("profile", "hero", selected_hero)
+    cfg.set_value("profile", "daily_day", daily_claim_day)
+    cfg.set_value("profile", "owned_items", owned_items)
+    cfg.save(save_path)
+
+func _toggle_pause():
+    if not match_active:
+        return
+    match_paused = not match_paused
+    get_tree().paused = match_paused
+    if match_paused:
+        pause_overlay = Control.new()
+        pause_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+        pause_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+        battle_hud.add_child(pause_overlay)
+        var shade = ColorRect.new()
+        shade.color = Color(0.015,0.025,0.07,0.82)
+        shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+        pause_overlay.add_child(shade)
+        _label(pause_overlay,"PAUSED",Vector2(510,230),Vector2(260,60),38,Color(0.95,0.83,0.48))
+        _button(pause_overlay,"RESUME",Vector2(500,320),Vector2(280,58),_toggle_pause,true)
+        _button(pause_overlay,"RETURN TO LOBBY",Vector2(500,395),Vector2(280,58),_leave_match)
+    elif is_instance_valid(pause_overlay):
+        pause_overlay.queue_free()
+
+func _leave_match():
+    get_tree().paused = false
+    match_paused = false
     show_page("home")
 
 func _setup_input():
@@ -46,6 +100,7 @@ func _setup_input():
     _key("attack",KEY_SPACE)
     _key("skill",KEY_Q)
     _key("shield",KEY_E)
+    _key("dash",KEY_SHIFT)
 
 func _key(action, keycode):
     if not InputMap.has_action(action):
@@ -125,6 +180,8 @@ func _button(parent, text, pos, size, callback: Callable, accent := false):
     return b
 
 func show_page(page: String):
+    get_tree().paused = false
+    match_paused = false
     current_page=page
     match_active=false
     for c in page_root.get_children(): c.queue_free()
@@ -160,6 +217,7 @@ func _home_page():
     _label(page_root,"ENTER THE ARENA",Vector2(88,215),Vector2(360,48),30,Color(0.95,0.83,0.48))
     _label(page_root,"Choose your champion.\nMaster the arcane arts.\nBecome the last one standing.",Vector2(90,285),Vector2(350,120),21,Color(0.78,0.84,1))
     _button(page_root,"⚔  PLAY SOLO",Vector2(88,440),Vector2(360,58),start_match,true)
+    _label(page_root,"WINS  %d     HERO  %s"%[wins,hero_names[selected_hero]],Vector2(90,525),Vector2(350,32),17,Color(0.65,0.82,1))
     _button(page_root,"HEROES",Vector2(525,220),Vector2(190,66),func():show_page("heroes"))
     _button(page_root,"STORE",Vector2(735,220),Vector2(190,66),func():show_page("store"))
     _button(page_root,"POWERS",Vector2(945,220),Vector2(190,66),func():show_page("powers"))
@@ -167,7 +225,7 @@ func _home_page():
     _button(page_root,"MAGIC WHEEL",Vector2(735,310),Vector2(190,66),func():show_page("wheel"))
     _button(page_root,"PROFILE",Vector2(945,310),Vector2(190,66),func():show_page("profile"))
     _button(page_root,"SETTINGS",Vector2(735,410),Vector2(190,58),func():show_page("settings"))
-    _label(page_root,"Prototype build 0.2  •  Local arena mode",Vector2(58,665),Vector2(600,24),14,Color(0.5,0.6,0.8))
+    _label(page_root,"MAGIC ARENA  /  LOCAL SEASON 01",Vector2(58,665),Vector2(600,24),14,Color(0.5,0.6,0.8))
 
 func _heroes_page():
     _panel(page_root,Rect2(55,160,1160,475),Color(0.035,0.055,0.12,0.9))
@@ -190,6 +248,7 @@ func _heroes_page():
 
 func _select_hero(index):
     selected_hero=index
+    _save_profile()
     show_page("heroes")
 
 func _store_page():
@@ -202,12 +261,19 @@ func _store_page():
         _label(page_root,items[i][0],Vector2(x+16,300),Vector2(205,35),19)
         _label(page_root,"✦  "+items[i][1],Vector2(x+16,355),Vector2(200,30),22,Color(1,0.82,0.36))
         var cost=int(items[i][1])
-        _button(page_root,"UNLOCK",Vector2(x+16,430),Vector2(200,42),func():_buy_item(cost))
+        var item_name: String = items[i][0]
+        var owned = owned_items.has(item_name)
+        _button(page_root,"OWNED" if owned else "UNLOCK",Vector2(x+16,430),Vector2(200,42),func():_buy_item(item_name,cost),owned)
     _button(page_root,"BACK",Vector2(1000,655),Vector2(180,45),func():show_page("home"))
 
-func _buy_item(cost):
-    if gems>=cost:
-        gems-=cost
+func _buy_item(item_name: String, cost: int):
+    if owned_items.has(item_name):
+        show_page("store")
+        return
+    if gems >= cost:
+        gems -= cost
+        owned_items.append(item_name)
+        _save_profile()
     show_page("store")
 
 func _powers_page():
@@ -226,7 +292,7 @@ func _powers_page():
 func _pass_page():
     _panel(page_root,Rect2(55,160,1160,475),Color(0.035,0.055,0.12,0.9))
     _label(page_root,"SEASON 01  •  STARFALL",Vector2(90,185),Vector2(700,50),30,Color(0.95,0.83,0.48))
-    _label(page_root,"Season progression is local in this prototype.",Vector2(100,270),Vector2(800,40),21)
+    _label(page_root,"Earn progress by winning arena matches. Season rewards are cosmetic.",Vector2(100,270),Vector2(950,40),19)
     for i in range(5):
         _panel(page_root,Rect2(100+i*205,370,175,105),Color(0.12,0.16,0.3,0.98))
         _label(page_root,"TIER %02d"%(i+1),Vector2(118+i*205,390),Vector2(140,30),18)
@@ -241,7 +307,11 @@ func _wheel_page():
     _button(page_root,"BACK",Vector2(1000,655),Vector2(180,45),func():show_page("home"))
 
 func _claim_daily():
-    gems+=50
+    var today = int(Time.get_unix_time_from_system() / 86400.0)
+    if daily_claim_day != today:
+        gems += 50
+        daily_claim_day = today
+        _save_profile()
     show_page("wheel")
 
 func _profile_page():
@@ -266,6 +336,7 @@ func start_match():
         node.queue_free()
     player=FIGHTER.new()
     player.is_player=true
+    player.team_id=0
     player.hero_id=selected_hero
     player.position=Vector3(0,0.2,0)
     player.name="Player"
@@ -275,6 +346,7 @@ func start_match():
     for i in range(10):
         var bot=FIGHTER.new()
         bot.is_player=false
+        bot.team_id=i+1
         bot.hero_id=(i+1)%6
         var a=TAU*float(i)/10.0
         bot.position=Vector3(cos(a)*11,0.2,sin(a)*11)
@@ -286,6 +358,8 @@ func start_match():
     player.add_to_group("fighters")
     fighters_left=10
     match_time=0
+    match_elapsed=0.0
+    match_paused=false
     match_active=true
     page_root.visible=false
     battle_hud.visible=true
@@ -301,6 +375,7 @@ func _on_fighter_defeated(fighter):
         if fighters_left==0 and player and player.alive:
             wins+=1
             gems+=100
+            _save_profile()
             match_active=false
             status_label.text="VICTORY  •  +100 GEMS"
             _button(battle_hud,"LOBBY",Vector2(540,320),Vector2(200,60),func():show_page("home"),true)
@@ -316,20 +391,22 @@ func _build_battle_hud():
     health_bar.value=100
     battle_hud.add_child(health_bar)
     status_label=_label(battle_hud,"10 RIVALS REMAIN",Vector2(470,25),Vector2(350,38),22,Color(0.95,0.84,0.55))
-    _button(battle_hud,"✦ ATTACK",Vector2(1000,560),Vector2(210,62),_on_attack_pressed,true)
-    _button(battle_hud,"NOVA  Q",Vector2(1000,630),Vector2(100,55),_on_burst_pressed)
-    _button(battle_hud,"SHIELD  E",Vector2(1110,630),Vector2(100,55),_on_shield_pressed)
-    _button(battle_hud,"MENU",Vector2(1110,24),Vector2(100,44),func():show_page("home"))
+    _button(battle_hud,"✦ ATTACK",Vector2(1000,490),Vector2(210,58),_on_attack_pressed,true)
+    _button(battle_hud,"NOVA  Q",Vector2(1000,558),Vector2(100,55),_on_burst_pressed)
+    _button(battle_hud,"SHIELD  E",Vector2(1110,558),Vector2(100,55),_on_shield_pressed)
+    _button(battle_hud,"DASH  ⇧",Vector2(1000,624),Vector2(210,55),_on_dash_pressed)
+    _button(battle_hud,"Ⅱ",Vector2(1110,24),Vector2(100,44),_toggle_pause)
 
 func _refresh_hud():
     if player and is_instance_valid(player):
         health_bar.value=player.health
     if match_active:
-        status_label.text="%d RIVALS REMAIN"%fighters_left
+        status_label.text="WAVE 1   •   %d ENEMIES   •   %02d:%02d"%[fighters_left,floori(match_elapsed/60.0),int(fmod(match_elapsed,60.0))]
 
 func _process(delta):
-    if match_active:
+    if match_active and not match_paused:
         match_time+=delta
+        match_elapsed+=delta
         _refresh_hud()
         if camera_target and is_instance_valid(camera_target):
             var desired=camera_target.global_position+Vector3(0,18,22)
@@ -367,3 +444,7 @@ func _on_burst_pressed():
 func _on_shield_pressed():
     if player and is_instance_valid(player):
         player.activate_shield()
+
+func _on_dash_pressed():
+    if player and is_instance_valid(player):
+        player.dash_forward()

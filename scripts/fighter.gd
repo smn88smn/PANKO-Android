@@ -5,6 +5,7 @@ signal defeated(fighter)
 
 @export var is_player := false
 @export var hero_id := 0
+@export var team_id := 0
 @export var max_health := 100.0
 @export var move_speed := 6.2
 var health := 100.0
@@ -12,9 +13,13 @@ var target: Node3D
 var arena
 var attack_cooldown := 0.0
 var skill_cooldown := 0.0
+var dash_cooldown := 0.0
+var dash_time := 0.0
+var dash_direction := Vector3.ZERO
 var shield_time := 0.0
 var hit_flash := 0.0
 var ai_phase := 0.0
+var target_refresh := 0.0
 var alive := true
 var visual_root: Node3D
 var body_mat: StandardMaterial3D
@@ -23,6 +28,15 @@ var hp_bar: MeshInstance3D
 var name_tag: Label3D
 var walk_clock := 0.0
 var limb_nodes: Array[Node3D] = []
+
+const HERO_TEXTURES = [
+    preload("res://assets/textures/hero_0_armor.png"),
+    preload("res://assets/textures/hero_1_armor.png"),
+    preload("res://assets/textures/hero_2_armor.png"),
+    preload("res://assets/textures/hero_3_armor.png"),
+    preload("res://assets/textures/hero_4_armor.png"),
+    preload("res://assets/textures/hero_5_armor.png")
+]
 
 const HERO_COLORS = [
     Color(0.18,0.68,1.0), Color(0.75,0.35,1.0), Color(0.15,0.9,0.72),
@@ -66,6 +80,7 @@ func _build_character():
     add_child(visual_root)
     var c = HERO_COLORS[hero_id % HERO_COLORS.size()]
     body_mat = _mat(c, 0.22, 0.32)
+    body_mat.albedo_texture = HERO_TEXTURES[hero_id % HERO_TEXTURES.size()]
     var dark = _mat(Color(0.075,0.09,0.16),0.45,0.35)
     var gold = _mat(Color(1.0,0.72,0.25),0.72,0.22)
     var skin = _mat(Color(0.92,0.72,0.58),0.0,0.7)
@@ -111,6 +126,8 @@ func _physics_process(delta):
     if not alive: return
     attack_cooldown = maxf(0.0, attack_cooldown-delta)
     skill_cooldown = maxf(0.0, skill_cooldown-delta)
+    dash_cooldown = maxf(0.0, dash_cooldown-delta)
+    dash_time = maxf(0.0, dash_time-delta)
     shield_time = maxf(0.0, shield_time-delta)
     hit_flash = maxf(0.0, hit_flash-delta)
     walk_clock += delta
@@ -119,6 +136,9 @@ func _physics_process(delta):
     else:
         _bot_tick(delta)
     _animate(delta)
+    if dash_time > 0.0:
+        velocity.x = dash_direction.x * 17.0
+        velocity.z = dash_direction.z * 17.0
     velocity.y -= 18.0*delta
     move_and_slide()
     if global_position.y < -8.0:
@@ -149,9 +169,15 @@ func _player_tick(delta):
         cast_spell("burst")
     if Input.is_action_just_pressed("shield"):
         activate_shield()
+    if Input.is_action_just_pressed("dash"):
+        dash_forward()
 
 func _bot_tick(delta):
-    if target == null or not is_instance_valid(target) or not target.alive:
+    target_refresh -= delta
+    if target_refresh <= 0.0 or target == null or not is_instance_valid(target) or not target.alive:
+        target = _nearest_enemy(42.0)
+        target_refresh = 0.8 + randf()*0.5
+    if target == null:
         velocity.x = move_toward(velocity.x,0,move_speed*delta)
         velocity.z = move_toward(velocity.z,0,move_speed*delta)
         return
@@ -187,7 +213,7 @@ func cast_spell(kind: String):
         skill_cooldown = 5.0
         var enemies = get_tree().get_nodes_in_group("fighters")
         for enemy in enemies:
-            if enemy == self or enemy.is_player == is_player or not enemy.alive: continue
+            if enemy == self or enemy.team_id == team_id or not enemy.alive: continue
             if global_position.distance_to(enemy.global_position) < 5.8:
                 enemy.take_damage(28.0,self)
         _pulse_effect(global_position, Color(0.3,0.75,1.0), 5.8)
@@ -196,7 +222,7 @@ func _nearest_enemy(max_distance: float):
     var best = null
     var best_d = max_distance
     for enemy in get_tree().get_nodes_in_group("fighters"):
-        if enemy == self or enemy.is_player == is_player or not enemy.alive: continue
+        if enemy == self or enemy.team_id == team_id or not enemy.alive: continue
         var d = global_position.distance_to(enemy.global_position)
         if d < best_d:
             best_d = d
@@ -244,6 +270,18 @@ func _pulse_effect(pos: Vector3, color: Color, radius: float):
     tw.tween_property(effect,"scale",Vector3.ONE*radius*2.0,0.32)
     tw.parallel().tween_property(mat,"albedo_color",Color(color.r,color.g,color.b,0.0),0.32)
     tw.tween_callback(effect.queue_free)
+
+func dash_forward():
+    if dash_cooldown > 0.0 or not alive:
+        return
+    dash_direction = -visual_root.global_transform.basis.z
+    dash_direction.y = 0.0
+    dash_direction = dash_direction.normalized()
+    if dash_direction.length() < 0.1:
+        dash_direction = Vector3.FORWARD
+    dash_time = 0.20
+    dash_cooldown = 2.4
+    _pulse_effect(global_position, HERO_COLORS[hero_id % HERO_COLORS.size()], 1.15)
 
 func activate_shield():
     if skill_cooldown > 0: return
