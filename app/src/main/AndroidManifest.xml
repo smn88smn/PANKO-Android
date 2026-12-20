@@ -3,8 +3,11 @@
     <application
         android:allowBackup="false"
         android:label="PANKO"
+        android:icon="@drawable/panko_icon"
+        android:roundIcon="@drawable/panko_icon"
         android:theme="@style/AppTheme"
-        android:hardwareAccelerated="true">
+        android:hardwareAccelerated="true"
+        android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
